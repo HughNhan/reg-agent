@@ -351,11 +351,17 @@ AUTOFIX_PREP
         # quoted heredoc. This avoids SSH argument splitting and local shell
         # expansion of the remote awk script.
         PUBKEY_B64=$(printf '%s' "${REGULUS_PUBKEY}" | base64 | tr -d '\n')
+        SSH_KNOWN_HOSTS_FILE=${SSH_KNOWN_HOSTS_FILE:-"${HOME}/.ssh/known_hosts"}
+        if ! ssh-keygen -F "${BASTION_HOST}" -f "${SSH_KNOWN_HOSTS_FILE}" >/dev/null 2>&1; then
+            echo "ERROR: no trusted host key for ${BASTION_HOST} in ${SSH_KNOWN_HOSTS_FILE}"
+            return 1
+        fi
         COPY_RESULT=$( \
             ssh -T \
                 -o BatchMode=yes \
                 -o ConnectTimeout=10 \
-                -o StrictHostKeyChecking=no \
+                -o StrictHostKeyChecking=yes \
+                -o UserKnownHostsFile="${SSH_KNOWN_HOSTS_FILE}" \
                 "${REG_KNI_USER}@${BASTION_HOST}" \
                 "PUBKEY_B64='${PUBKEY_B64}' bash -s" <<'SSHCOPY' 2>&1
 # Ensure the public key is present with a Crucible-safe, idempotent tag.
@@ -375,11 +381,11 @@ install -d -m 700 ~/.ssh
 touch ~/.ssh/authorized_keys
 chmod 600 ~/.ssh/authorized_keys
 
-if ! awk -v key="${pubkey_body}" '$2 == key { found=1 } END { exit(found ? 0 : 1) }' ~/.ssh/authorized_keys; then
+if ! awk -v key="${pubkey_body}" '$2 == key && $3 == "run-cpt-tag" { found=1 } END { exit(found ? 0 : 1) }' ~/.ssh/authorized_keys; then
     printf '%s run-cpt-tag\n' "${pubkey_line}" >> ~/.ssh/authorized_keys
 fi
 
-if ! awk -v key="${pubkey_body}" '$2 == key { found=1 } END { exit(found ? 0 : 1) }' ~/.ssh/authorized_keys; then
+if ! awk -v key="${pubkey_body}" '$2 == key && $3 == "run-cpt-tag" { found=1 } END { exit(found ? 0 : 1) }' ~/.ssh/authorized_keys; then
     echo "ERROR: public key was not written to ~/.ssh/authorized_keys"
     exit 1
 fi
